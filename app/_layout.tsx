@@ -1,24 +1,70 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import 'react-native-reanimated';
-
-import { useColorScheme } from '@/hooks/use-color-scheme';
-
-export const unstable_settings = {
-  anchor: '(tabs)',
-};
+import Toast from "@/components/Toast";
+import { AppSettingsProvider, useAppSettings } from "@/contexts/AppSettingsContext";
+import { ThemeProvider } from "@/contexts/ThemeContext";
+import { getActiveChatUserId } from "@/services/activeChat";
+import { showToast } from "@/services/toast";
+import { getCachedUser } from "@/services/userCache";
+import { addSocketListener } from "@/services/websocket";
+import { router, Stack } from "expo-router";
+import { useEffect } from "react";
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  return (
+    <ThemeProvider>
+      <AppSettingsProvider>
+        <AppShell />
+      </AppSettingsProvider>
+    </ThemeProvider>
+  );
+}
+
+function AppShell() {
+  const { notifEnabled, notifPreview } = useAppSettings();
+
+  useEffect(() => {
+    return addSocketListener((data) => {
+      if (data.type !== "chat") return;
+      if (data.sender === getActiveChatUserId()) return;
+      if (!notifEnabled) return;
+
+      const cached = getCachedUser(data.sender);
+
+      const body = !notifPreview
+        ? "New message"
+        : data.messageType === "image"
+          ? "📷 Photo"
+          : data.messageType === "audio"
+            ? "🎤 Voice message"
+            : data.message;
+
+      showToast({
+        title: cached?.full_name || "New message",
+        body,
+        avatar: cached?.profile_image
+          ? `${process.env.EXPO_PUBLIC_API_URL}${cached.profile_image}`
+          : undefined,
+        onPress: () =>
+          router.push({
+            pathname: "/(chat)/chat",
+            params: {
+              id: data.sender,
+              name: cached?.full_name || "Chat",
+              image: cached?.profile_image || "",
+            },
+          }),
+      });
+    });
+  }, [notifEnabled, notifPreview]);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-      </Stack>
-      <StatusBar style="auto" />
-    </ThemeProvider>
+    <>
+      <Toast />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: "fade",
+        }}
+      />
+    </>
   );
 }
